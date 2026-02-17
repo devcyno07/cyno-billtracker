@@ -1,0 +1,33 @@
+# Dependencies — these get installed fresh on the server
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment files — contain passwords, NEVER upload these
+.env
+server/.env
+client/.env.local
+client/.env.development.local
+client/.env.test.local
+client/.env.production.local
+
+# React production build — Vercel builds this itself
+client/build/
+
+# Uploaded files — these live on the server, not in git
+server/uploads/*
+
+# Keep the uploads folder itself but ignore its contents
+!server/uploads/.gitkeep
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor folders
+.vscode/
+.idea/

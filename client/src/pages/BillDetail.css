@@ -1,0 +1,212 @@
+/* Bill Detail Page */
+.bill-detail-page { display: flex; flex-direction: column; gap: 20px; }
+
+.bill-detail-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bill-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .bill-detail-grid { grid-template-columns: 1fr; }
+}
+
+/* Hero Card */
+.bill-hero-card {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.bill-hero-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--bill-color, #6366f1)11, transparent);
+  pointer-events: none;
+}
+
+.bill-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.bill-hero-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.bill-hero-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0 0 4px;
+}
+
+.bill-hero-platform {
+  font-size: 15px;
+  color: var(--text-muted);
+  margin: 0 0 20px;
+}
+
+.bill-hero-amount {
+  font-size: 40px;
+  font-weight: 800;
+  font-family: 'Space Mono', monospace;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.bill-hero-cycle {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-transform: capitalize;
+  margin: 0;
+}
+
+/* Meta Card */
+.bill-meta-card { margin-bottom: 16px; }
+
+.section-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.bill-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 600px) { .bill-meta-grid { grid-template-columns: 1fr; } }
+
+.bill-meta-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  color: var(--text-muted);
+}
+
+.bill-meta-item svg { margin-top: 2px; flex-shrink: 0; }
+
+.meta-label {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+.meta-value {
+  display: block;
+  font-size: 14px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.bill-paid-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 14px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* Assigned Users */
+.assigned-users-list { display: flex; flex-direction: column; gap: 10px; }
+
+.assigned-user-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border-radius: 10px;
+}
+
+/* Invoices */
+.invoices-list { display: flex; flex-direction: column; gap: 8px; }
+
+.invoice-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-surface);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  transition: border-color 0.2s;
+}
+
+.invoice-item:hover { border-color: var(--border-bright); }
+
+.invoice-icon { font-size: 20px; flex-shrink: 0; }
+
+.invoice-info { flex: 1; min-width: 0; }
+
+.invoice-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invoice-date {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 2px 0 0;
+}
+
+.bill-detail-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  text-decoration: none;
+}
+
+.icon-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.icon-btn-danger:hover { background: rgba(239,68,68,0.2); color: #ef4444; }

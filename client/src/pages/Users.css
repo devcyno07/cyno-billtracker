@@ -1,0 +1,18 @@
+/* Users Page */
+.users-page { display: flex; flex-direction: column; gap: 20px; }
+
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+.icon-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.icon-btn-danger:hover { background: rgba(239,68,68,0.2); color: #ef4444; }
