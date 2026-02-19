@@ -98,6 +98,11 @@ router.post('/', authenticate, requireAdmin, upload.array('invoices', 5), async 
       ? (Array.isArray(assignedUsers) ? assignedUsers : JSON.parse(assignedUsers))
       : [];
 
+    // Parse reminder settings if provided
+    const reminderSettings = req.body.reminderSettings 
+      ? JSON.parse(req.body.reminderSettings)
+      : undefined;
+
     const bill = await Bill.create({
       title, platform, category, amount: parseFloat(amount),
       currency: currency || 'USD',
@@ -111,7 +116,8 @@ router.post('/', authenticate, requireAdmin, upload.array('invoices', 5), async 
       invoiceFiles,
       createdBy: req.user._id,
       isRecurring: isRecurring === 'true' || isRecurring === true,
-      autoRenew: autoRenew === 'true' || autoRenew === true
+      autoRenew: autoRenew === 'true' || autoRenew === true,
+      reminderSettings
     });
 
     // Create notifications for assigned users
@@ -212,6 +218,11 @@ router.put('/:id', authenticate, upload.array('invoices', 5), async (req, res) =
     if (updates.assignedUsers && typeof updates.assignedUsers === 'string') {
       updates.assignedUsers = JSON.parse(updates.assignedUsers);
     }
+    
+    if (updates.reminderSettings && typeof updates.reminderSettings === 'string') {
+      updates.reminderSettings = JSON.parse(updates.reminderSettings);
+    }
+    
     if (updates.amount) updates.amount = parseFloat(updates.amount);
     if (updates.dueDate) updates.dueDate = new Date(updates.dueDate);
 
@@ -268,6 +279,11 @@ router.post('/:id/mark-paid', authenticate, async (req, res) => {
     if (bill.isRecurring && bill.billingCycle !== 'one-time') {
       const nextDue = bill.calculateNextDueDate();
       bill.nextDueDate = nextDue;
+    }
+    
+    // Reset reminder tracking when bill is paid
+    if (bill.reminderSettings) {
+      await bill.resetReminders();
     }
     
     await bill.save();

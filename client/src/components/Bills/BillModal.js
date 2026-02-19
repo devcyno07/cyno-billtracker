@@ -1,11 +1,20 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useDropzone } from 'react-dropzone';
-import { X, Upload, File, Loader } from 'lucide-react';
+import { X, Upload, File, Loader, Bell, Clock, Calendar as CalendarIcon } from 'lucide-react';
 import api from '../../utils/api';
 import { CATEGORIES, BILLING_CYCLES, CURRENCIES, formatFileSize } from '../../utils/helpers';
 import toast from 'react-hot-toast';
 
 const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#f97316', '#14b8a6', '#84cc16'];
+
+const REMINDER_DAY_PRESETS = [
+  { label: 'Same day only', days: [0] },
+  { label: '1 day before', days: [1] },
+  { label: '1, 3 days before', days: [1, 3] },
+  { label: '1, 3, 7 days before', days: [1, 3, 7] },
+  { label: '1, 3, 7, 14 days before', days: [1, 3, 7, 14] },
+  { label: 'Custom', days: [] }
+];
 
 const BillModal = ({ bill, onClose, onSuccess }) => {
   const [form, setForm] = useState({
@@ -13,15 +22,31 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
     amount: '', currency: 'USD', dueDate: '',
     billingCycle: 'monthly', description: '',
     color: '#6366f1', isRecurring: false, autoRenew: false,
-    assignedUsers: []
+    assignedUsers: [],
+    reminderSettings: {
+      enabled: true,
+      reminderDays: [1, 3, 7, 14],
+      reminderTime: '08:00',
+      remindOnDueDate: true,
+      sendOverdueReminders: true,
+      overdueReminderFrequency: 24
+    }
   });
   const [files, setFiles] = useState([]);
   const [users, setUsers] = useState([]);
   const [showUsersDropdown, setShowUsersDropdown] = useState(false);
+  const [showReminderSettings, setShowReminderSettings] = useState(false);
+  const [reminderPreset, setReminderPreset] = useState('1, 3, 7, 14 days before');
+  const [customDays, setCustomDays] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (bill) {
+      const reminderDays = bill.reminderSettings?.reminderDays || [1, 3, 7, 14];
+      const preset = REMINDER_DAY_PRESETS.find(p => 
+        JSON.stringify(p.days) === JSON.stringify(reminderDays)
+      );
+
       setForm({
         title: bill.title || '',
         platform: bill.platform || '',
@@ -34,9 +59,25 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
         color: bill.color || '#6366f1',
         isRecurring: bill.isRecurring || false,
         autoRenew: bill.autoRenew || false,
-        assignedUsers: bill.assignedUsers?.map(u => u._id || u) || []
+        assignedUsers: bill.assignedUsers?.map(u => u._id || u) || [],
+        reminderSettings: {
+          enabled: bill.reminderSettings?.enabled !== false,
+          reminderDays,
+          reminderTime: bill.reminderSettings?.reminderTime || '08:00',
+          remindOnDueDate: bill.reminderSettings?.remindOnDueDate !== false,
+          sendOverdueReminders: bill.reminderSettings?.sendOverdueReminders !== false,
+          overdueReminderFrequency: bill.reminderSettings?.overdueReminderFrequency || 24
+        }
       });
+
+      if (preset) {
+        setReminderPreset(preset.label);
+      } else {
+        setReminderPreset('Custom');
+        setCustomDays(reminderDays.join(', '));
+      }
     }
+
     const fetchUsers = async () => {
       try {
         const { data } = await api.get('/users');
@@ -70,6 +111,38 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
     }));
   };
 
+  const handleReminderPresetChange = (presetLabel) => {
+    setReminderPreset(presetLabel);
+    const preset = REMINDER_DAY_PRESETS.find(p => p.label === presetLabel);
+    if (preset && preset.days.length > 0) {
+      setForm(prev => ({
+        ...prev,
+        reminderSettings: {
+          ...prev.reminderSettings,
+          reminderDays: preset.days
+        }
+      }));
+    }
+  };
+
+  const handleCustomDaysChange = (value) => {
+    setCustomDays(value);
+    const days = value.split(',')
+      .map(d => parseInt(d.trim()))
+      .filter(d => !isNaN(d) && d >= 0 && d <= 90)
+      .sort((a, b) => a - b);
+    
+    if (days.length > 0) {
+      setForm(prev => ({
+        ...prev,
+        reminderSettings: {
+          ...prev.reminderSettings,
+          reminderDays: days
+        }
+      }));
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.title || !form.platform || !form.amount || !form.dueDate) {
@@ -80,7 +153,7 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
     try {
       const formData = new FormData();
       Object.entries(form).forEach(([key, value]) => {
-        if (key === 'assignedUsers') {
+        if (key === 'assignedUsers' || key === 'reminderSettings') {
           formData.append(key, JSON.stringify(value));
         } else {
           formData.append(key, value);
@@ -111,7 +184,7 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
 
   return (
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
+      <div className="modal" style={{ maxWidth: 700 }}>
         <div className="modal-header">
           <h2>{bill ? 'Edit Bill' : '+ New Bill'}</h2>
           <button className="modal-close" onClick={onClose}><X size={20} /></button>
@@ -219,6 +292,156 @@ const BillModal = ({ bill, onClose, onSuccess }) => {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* ═══ REMINDER SETTINGS SECTION ═══ */}
+            <div className="form-group" style={{ 
+              background: 'var(--bg-surface)', 
+              padding: 16, 
+              borderRadius: 12,
+              border: '1px solid var(--border)'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Bell size={16} style={{ color: 'var(--accent-indigo)' }} />
+                  <label className="label" style={{ margin: 0, cursor: 'pointer' }} 
+                    onClick={() => setShowReminderSettings(!showReminderSettings)}>
+                    Reminder Settings
+                  </label>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                  <input type="checkbox" checked={form.reminderSettings.enabled}
+                    onChange={e => setForm(p => ({ 
+                      ...p, 
+                      reminderSettings: { ...p.reminderSettings, enabled: e.target.checked } 
+                    }))} />
+                  Enable
+                </label>
+              </div>
+
+              {form.reminderSettings.enabled && (
+                <>
+                  <button 
+                    type="button"
+                    onClick={() => setShowReminderSettings(!showReminderSettings)}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      color: 'var(--text-secondary)',
+                      fontSize: 13,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <span>
+                      {form.reminderSettings.reminderDays.length > 0 
+                        ? `Remind ${form.reminderSettings.reminderDays.join(', ')} day(s) before • ${form.reminderSettings.reminderTime}`
+                        : 'Configure reminder schedule'
+                      }
+                    </span>
+                    <span style={{ transform: showReminderSettings ? 'rotate(180deg)' : 'rotate(0)', transition: 'transform 0.2s' }}>▼</span>
+                  </button>
+
+                  {showReminderSettings && (
+                    <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div>
+                        <label className="label" style={{ fontSize: 12, marginBottom: 6 }}>Reminder Schedule</label>
+                        <select 
+                          className="input" 
+                          value={reminderPreset}
+                          onChange={e => handleReminderPresetChange(e.target.value)}
+                          style={{ fontSize: 13 }}
+                        >
+                          {REMINDER_DAY_PRESETS.map(preset => (
+                            <option key={preset.label} value={preset.label}>{preset.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {reminderPreset === 'Custom' && (
+                        <div>
+                          <label className="label" style={{ fontSize: 12, marginBottom: 6 }}>
+                            Days before due date (comma-separated, e.g., "1, 3, 7")
+                          </label>
+                          <input 
+                            className="input" 
+                            placeholder="e.g. 1, 3, 7, 14"
+                            value={customDays}
+                            onChange={e => handleCustomDaysChange(e.target.value)}
+                            style={{ fontSize: 13 }}
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="label" style={{ fontSize: 12, marginBottom: 6 }}>
+                          <Clock size={12} style={{ display: 'inline', marginRight: 4 }} />
+                          Reminder Time (24-hour format)
+                        </label>
+                        <input 
+                          className="input" 
+                          type="time"
+                          value={form.reminderSettings.reminderTime}
+                          onChange={e => setForm(p => ({
+                            ...p,
+                            reminderSettings: { ...p.reminderSettings, reminderTime: e.target.value }
+                          }))}
+                          style={{ fontSize: 13 }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                          <input type="checkbox" checked={form.reminderSettings.remindOnDueDate}
+                            onChange={e => setForm(p => ({ 
+                              ...p, 
+                              reminderSettings: { ...p.reminderSettings, remindOnDueDate: e.target.checked } 
+                            }))} />
+                          <CalendarIcon size={13} />
+                          Remind on due date
+                        </label>
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+                          <input type="checkbox" checked={form.reminderSettings.sendOverdueReminders}
+                            onChange={e => setForm(p => ({ 
+                              ...p, 
+                              reminderSettings: { ...p.reminderSettings, sendOverdueReminders: e.target.checked } 
+                            }))} />
+                          Send overdue reminders
+                        </label>
+                      </div>
+
+                      {form.reminderSettings.sendOverdueReminders && (
+                        <div>
+                          <label className="label" style={{ fontSize: 12, marginBottom: 6 }}>
+                            Overdue reminder frequency (hours)
+                          </label>
+                          <select 
+                            className="input"
+                            value={form.reminderSettings.overdueReminderFrequency}
+                            onChange={e => setForm(p => ({
+                              ...p,
+                              reminderSettings: { ...p.reminderSettings, overdueReminderFrequency: parseInt(e.target.value) }
+                            }))}
+                            style={{ fontSize: 13 }}
+                          >
+                            <option value={6}>Every 6 hours</option>
+                            <option value={12}>Every 12 hours</option>
+                            <option value={24}>Once per day</option>
+                            <option value={48}>Every 2 days</option>
+                            <option value={168}>Once per week</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             <div className="form-group">

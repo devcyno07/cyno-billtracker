@@ -6,105 +6,155 @@ const { sendBulkReminders } = require('./emailService');
 
 const checkAndSendReminders = async () => {
   try {
-    console.log('🔍 Checking for upcoming bills...');
+    console.log('🔍 Checking for bills with custom reminder schedules...');
     const now = new Date();
-
-    // Find bills due in next 1, 3, 7, 14 days that aren't paid
-    const reminderWindows = [1, 3, 7, 14];
     const billsToRemind = [];
 
-    for (const days of reminderWindows) {
-      const targetDate = new Date(now);
-      targetDate.setDate(targetDate.getDate() + days);
-      
-      const startOfDay = new Date(targetDate);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(targetDate);
-      endOfDay.setHours(23, 59, 59, 999);
+    // Get all pending bills with reminders enabled
+    const bills = await Bill.find({
+      status: 'pending',
+      'reminderSettings.enabled': true
+    }).populate('assignedUsers', 'name email notificationPreferences');
 
-      const bills = await Bill.find({
-        dueDate: { $gte: startOfDay, $lte: endOfDay },
-        status: { $in: ['pending'] }
-      }).populate('assignedUsers', 'name email notificationPreferences');
+    for (const bill of bills) {
+      // Skip if bill is snoozed
+      if (bill.reminderSettings.snoozedUntil && now < bill.reminderSettings.snoozedUntil) {
+        continue;
+      }
 
-      for (const bill of bills) {
-        if (bill.assignedUsers && bill.assignedUsers.length > 0) {
+      // Calculate days until due
+      const daysUntilDue = Math.ceil((bill.dueDate - now) / (1000 * 60 * 60 * 24));
+
+      // Check if today is a reminder day for this bill
+      if (daysUntilDue > 0 && bill.reminderSettings.reminderDays.includes(daysUntilDue)) {
+        // Check if we've already sent this reminder
+        if (bill.shouldSendReminder(daysUntilDue)) {
+          // Check if current time matches the bill's reminder time
+          const currentHour = now.getHours();
+          const currentMinute = now.getMinutes();
+          const [reminderHour, reminderMinute] = bill.reminderSettings.reminderTime.split(':').map(Number);
+
+          // Send if we're within 1 hour of the scheduled time
+          if (Math.abs(currentHour - reminderHour) <= 1 || 
+              (currentHour === reminderHour && Math.abs(currentMinute - reminderMinute) <= 30)) {
+            
+            if (bill.assignedUsers && bill.assignedUsers.length > 0) {
+              billsToRemind.push({
+                bill,
+                users: bill.assignedUsers,
+                type: 'due_reminder',
+                daysUntilDue
+              });
+
+              // Mark as sent
+              await bill.markReminderSent(daysUntilDue);
+
+              // Create in-app notifications
+              for (const user of bill.assignedUsers) {
+                await Notification.create({
+                  user: user._id,
+                  bill: bill._id,
+                  type: 'due_reminder',
+                  title: `Bill Due in ${daysUntilDue} Day${daysUntilDue > 1 ? 's' : ''}`,
+                  message: `${bill.title} (${bill.platform}) - ${bill.currency} ${bill.amount} is due on ${new Date(bill.dueDate).toLocaleDateString()}`,
+                  priority: daysUntilDue <= 3 ? 'high' : 'medium',
+                  metadata: {
+                    daysUntilDue,
+                    amount: bill.amount,
+                    platform: bill.platform,
+                    currency: bill.currency
+                  }
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // Send reminder on due date itself if enabled
+      if (daysUntilDue === 0 && bill.reminderSettings.remindOnDueDate) {
+        const alreadySentToday = bill.reminderSettings.sentReminders.some(r => {
+          const sentDate = new Date(r.sentAt);
+          return sentDate.toDateString() === now.toDateString() && r.daysBeforeDue === 0;
+        });
+
+        if (!alreadySentToday && bill.assignedUsers && bill.assignedUsers.length > 0) {
           billsToRemind.push({
             bill,
             users: bill.assignedUsers,
             type: 'due_reminder',
-            daysUntilDue: days
+            daysUntilDue: 0
           });
 
-          // Create in-app notifications
+          await bill.markReminderSent(0);
+
           for (const user of bill.assignedUsers) {
-            const existingNotification = await Notification.findOne({
+            await Notification.create({
               user: user._id,
               bill: bill._id,
               type: 'due_reminder',
-              createdAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
+              title: '🔔 Bill Due Today',
+              message: `${bill.title} (${bill.platform}) - ${bill.currency} ${bill.amount} is due TODAY!`,
+              priority: 'urgent',
+              metadata: {
+                daysUntilDue: 0,
+                amount: bill.amount,
+                platform: bill.platform,
+                currency: bill.currency
+              }
             });
-
-            if (!existingNotification) {
-              await Notification.create({
-                user: user._id,
-                bill: bill._id,
-                type: 'due_reminder',
-                title: `Bill Due in ${days} Day${days > 1 ? 's' : ''}`,
-                message: `${bill.title} (${bill.platform}) - $${bill.amount} is due on ${new Date(bill.dueDate).toLocaleDateString()}`,
-                priority: days <= 3 ? 'high' : 'medium',
-                metadata: {
-                  daysUntilDue: days,
-                  amount: bill.amount,
-                  platform: bill.platform
-                }
-              });
-            }
           }
         }
       }
     }
 
-    // Check for overdue bills
+    // Check for overdue bills with custom reminder settings
     const overdueBills = await Bill.find({
       dueDate: { $lt: now },
-      status: 'pending'
+      status: { $in: ['pending', 'overdue'] },
+      'reminderSettings.enabled': true,
+      'reminderSettings.sendOverdueReminders': true
     }).populate('assignedUsers', 'name email notificationPreferences');
 
     // Update status to overdue
-    const overdueIds = overdueBills.map(b => b._id);
-    if (overdueIds.length > 0) {
-      await Bill.updateMany({ _id: { $in: overdueIds } }, { status: 'overdue' });
+    const pendingOverdueIds = overdueBills.filter(b => b.status === 'pending').map(b => b._id);
+    if (pendingOverdueIds.length > 0) {
+      await Bill.updateMany({ _id: { $in: pendingOverdueIds } }, { status: 'overdue' });
     }
 
     for (const bill of overdueBills) {
-      if (bill.assignedUsers && bill.assignedUsers.length > 0) {
-        billsToRemind.push({
-          bill,
-          users: bill.assignedUsers,
-          type: 'overdue_alert'
-        });
+      // Check if enough time has passed since last overdue reminder
+      const hoursSinceLastReminder = bill.reminderSettings.lastOverdueReminderSent
+        ? (now - bill.reminderSettings.lastOverdueReminderSent) / (1000 * 60 * 60)
+        : Infinity;
 
-        for (const user of bill.assignedUsers) {
-          const existingOverdue = await Notification.findOne({
-            user: user._id,
-            bill: bill._id,
-            type: 'overdue_alert',
-            createdAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
+      if (hoursSinceLastReminder >= bill.reminderSettings.overdueReminderFrequency) {
+        if (bill.assignedUsers && bill.assignedUsers.length > 0) {
+          billsToRemind.push({
+            bill,
+            users: bill.assignedUsers,
+            type: 'overdue_alert'
           });
 
-          if (!existingOverdue) {
+          // Update last sent time
+          bill.reminderSettings.lastOverdueReminderSent = now;
+          await bill.save();
+
+          for (const user of bill.assignedUsers) {
+            const daysOverdue = Math.ceil((now - bill.dueDate) / (1000 * 60 * 60 * 24));
+            
             await Notification.create({
               user: user._id,
               bill: bill._id,
               type: 'overdue_alert',
               title: '🚨 Bill Overdue',
-              message: `${bill.title} (${bill.platform}) - $${bill.amount} is OVERDUE! Please pay immediately.`,
+              message: `${bill.title} (${bill.platform}) - ${bill.currency} ${bill.amount} is ${daysOverdue} day${daysOverdue > 1 ? 's' : ''} OVERDUE! Please pay immediately.`,
               priority: 'urgent',
               metadata: {
-                daysUntilDue: Math.ceil((bill.dueDate - now) / (1000 * 60 * 60 * 24)),
+                daysOverdue,
                 amount: bill.amount,
-                platform: bill.platform
+                platform: bill.platform,
+                currency: bill.currency
               }
             });
           }
@@ -124,9 +174,9 @@ const checkAndSendReminders = async () => {
 };
 
 const startScheduler = () => {
-  // Run every day at 8:00 AM
-  cron.schedule('0 8 * * *', async () => {
-    console.log('⏰ Running daily bill reminder check...');
+  // Run every 30 minutes to check custom reminder schedules
+  cron.schedule('*/30 * * * *', async () => {
+    console.log('⏰ Running scheduled bill reminder check...');
     await checkAndSendReminders();
   });
 
@@ -145,7 +195,7 @@ const startScheduler = () => {
     }
   });
 
-  console.log('📅 Scheduler initialized: Daily reminders at 8 AM, hourly status checks');
+  console.log('📅 Scheduler initialized: Checking reminders every 30 minutes, status updates hourly');
 };
 
 module.exports = { startScheduler, checkAndSendReminders };

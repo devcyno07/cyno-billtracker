@@ -37,7 +37,7 @@ const Login = () => {
         <div className="auth-logo">
           <div className="auth-logo-icon"><CreditCard size={28} /></div>
           <div>
-            <h1>BillTracker Pro</h1>
+            <h1>Cyno BillTracker</h1>
             <p>Smart Bill Management</p>
           </div>
         </div>
